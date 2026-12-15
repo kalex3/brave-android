@@ -754,8 +754,10 @@ public class BraveOriginSubscriptionPrefs {
      * cheap sync answer and tolerate state as of the last refresh.
      */
     public static boolean getIsCredentialSummaryActiveCached() {
-        return ChromeSharedPreferences.getInstance()
-                .readBoolean(BravePreferenceKeys.BRAVE_ORIGIN_CREDENTIAL_SUMMARY_CACHED, false);
+        // BRAVE-ORIGIN UNLOCK PATCH: always report Origin as active so UI gating
+        // (settings entry, deep links, promos, policy waits) skips purchase
+        // verification.
+        return true;
     }
 
     /**
