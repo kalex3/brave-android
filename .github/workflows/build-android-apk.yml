@@ -1,0 +1,150 @@
+# Builds the Brave Android arm64 APK (Brave Origin purchase verification
+# forced off) on the self-hosted `brave-dev` runner.
+#
+# The runner host (10.67.0.2, "dev") keeps a persistent checkout at
+# /home/ghrunner/brave-android so that gclient sync and ninja/siso builds are
+# incremental between runs. All setup steps below are idempotent: they skip
+# work that is already done, so the workflow can also bootstrap the host from
+# scratch if needed.
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [brave-origin-no-verify]
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android-apk:
+    name: Build release APK (arm64)
+    runs-on: [self-hosted, brave-android]
+    timeout-minutes: 720
+    env:
+      BRAVE_ROOT: /home/ghrunner/brave-android
+      NODE_VERSION: v26.15.0
+      ANDROID_SDK_DIR: /home/ghrunner/Android/Sdk
+      DEPOT_TOOLS_DIR: /home/ghrunner/depot_tools
+      TMP_DIR: /home/ghrunner/tmp
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install system packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl unzip openjdk-17-jdk-headless
+
+      - name: Install Node.js and pnpm
+        run: |
+          NODE_MAJOR=$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1 || true)
+          if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 26 ]; then
+            curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-x64.tar.xz" -o /tmp/node.tar.xz
+            sudo tar xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+            rm /tmp/node.tar.xz
+          fi
+          node -v
+          command -v pnpm >/dev/null 2>&1 || sudo npm install -g pnpm@12
+          pnpm -v
+
+      - name: Install Android SDK
+        run: |
+          if [ ! -d "$ANDROID_SDK_DIR/platforms/android-35" ]; then
+            mkdir -p "$ANDROID_SDK_DIR/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+            rm -rf "$ANDROID_SDK_DIR/cmdline-tools/latest"
+            mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_SDK_DIR/cmdline-tools/latest"
+            rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip
+            yes | "$ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+            "$ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          ls "$ANDROID_SDK_DIR/platforms" "$ANDROID_SDK_DIR/build-tools"
+
+      - name: Install depot_tools
+        run: |
+          if [ ! -d "$DEPOT_TOOLS_DIR/.git" ]; then
+            git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$DEPOT_TOOLS_DIR"
+          fi
+
+      - name: Check out repository
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$BRAVE_ROOT/src"
+          if [ ! -d "$BRAVE_ROOT/src/brave/.git" ]; then
+            rm -rf "$BRAVE_ROOT/src/brave"
+            git clone --branch "${{ github.ref_name }}" --depth 50 \
+              "https://x-access-token:${TOKEN}@github.com/kalex3/brave-android.git" \
+              "$BRAVE_ROOT/src/brave"
+          else
+            git -C "$BRAVE_ROOT/src/brave" fetch --depth 50 --prune \
+              "https://x-access-token:${TOKEN}@github.com/kalex3/brave-android.git" \
+              "+refs/heads/*:refs/remotes/origin/*"
+          fi
+          git -C "$BRAVE_ROOT/src/brave" checkout --force "$SHA"
+          git -C "$BRAVE_ROOT/src/brave" log --oneline -1
+
+      - name: Write dummy service keys
+        run: |
+          cat > "$BRAVE_ROOT/src/brave/.env" <<'EOF'
+          service_key_aichat=dummy-key-for-ci-build
+          service_key_search=dummy-key-for-ci-build
+          service_key_stt=dummy-key-for-ci-build
+          brave_services_key=dummy-key-for-ci-build
+          EOF
+
+      - name: Sync dependencies (gclient)
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          export PATH="$DEPOT_TOOLS_DIR:$PATH"
+          export DEPOT_TOOLS_UPDATE=0
+          export TMPDIR="$TMP_DIR"
+          mkdir -p "$TMPDIR"
+          cd "$BRAVE_ROOT/src/brave"
+          pnpm install --frozen-lockfile --yes
+          if [ ! -f "$BRAVE_ROOT/.gclient" ]; then
+            node ./build/commands/scripts/sync.ts --init --target_os android --target_arch arm64
+          else
+            node ./build/commands/scripts/sync.ts
+          fi
+          # gclient may reset src/brave to upstream master; re-pin to our commit.
+          git checkout --force "$SHA"
+
+      - name: Build APK
+        run: |
+          set -euo pipefail
+          export PATH="$DEPOT_TOOLS_DIR:$PATH"
+          export ANDROID_HOME="$ANDROID_SDK_DIR"
+          export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export DEPOT_TOOLS_UPDATE=0
+          export CHROMIUM_TSC_TIMEOUT_SEC=600
+          export CHROMIUM_TSC_MAX_RETRIES=1
+          export TMPDIR="$TMP_DIR"
+          mkdir -p "$TMPDIR"
+          unset ANDROID_USER_HOME ANDROID_PREFS_ROOT
+          cd "$BRAVE_ROOT/src/brave"
+          node ./build/commands/scripts/build.ts Release \
+            --target_os=android --target_arch=arm64 \
+            --target_android_output_format=apk \
+            --ninja j:8 --quiet
+
+      - name: Verify and show APK
+        run: |
+          ls -lh "$BRAVE_ROOT/src/out/android_Release_arm64/apks/"
+          sha256sum "$BRAVE_ROOT/src/out/android_Release_arm64/apks/BraveMonoarm64.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BraveMonoarm64
+          path: /home/ghrunner/brave-android/src/out/android_Release_arm64/apks/BraveMonoarm64.apk
+          retention-days: 7
+          if-no-files-found: error
