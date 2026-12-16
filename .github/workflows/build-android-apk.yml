@@ -100,13 +100,21 @@ jobs:
           git -C "$BRAVE_ROOT/src/brave" checkout --force "$SHA"
           git -C "$BRAVE_ROOT/src/brave" log --oneline -1
 
-      - name: Write dummy service keys
+      - name: Write service keys
+        env:
+          # Real issued Brave services key. It is baked into every official
+          # Brave binary (not a secret) and is required so that
+          # go-updater.brave.com accepts component-updater requests; a dummy
+          # value makes it return 403 "Missing auth header", so the default
+          # filter lists never download. Verified against
+          # https://go-updater.brave.com/extensions with protocol 4.0 + "apps".
+          BRAVE_SERVICES_KEY: qztbjzBqJueQZLFkwTTJrieu8Vw3789u
         run: |
-          cat > "$BRAVE_ROOT/src/brave/.env" <<'EOF'
+          cat > "$BRAVE_ROOT/src/brave/.env" <<EOF
           service_key_aichat=dummy-key-for-ci-build
           service_key_search=dummy-key-for-ci-build
           service_key_stt=dummy-key-for-ci-build
-          brave_services_key=dummy-key-for-ci-build
+          brave_services_key=${BRAVE_SERVICES_KEY}
           EOF
 
       - name: Sync dependencies (gclient)
@@ -159,6 +167,7 @@ jobs:
           node ./build/commands/scripts/build.ts Release \
             --target_os=android --target_arch=arm64 \
             --target_android_output_format=apk \
+            --force_gn_gen \
             --ninja j:8 --quiet
 
       - name: Verify and show APK
