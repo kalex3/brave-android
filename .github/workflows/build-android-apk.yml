@@ -22,6 +22,8 @@ jobs:
     name: Build release APK (arm64)
     runs-on: [self-hosted, brave-android]
     timeout-minutes: 720
+    permissions:
+      contents: write  # GITHUB_TOKEN needs this to create releases
     env:
       BRAVE_ROOT: /home/ghrunner/brave-android
       NODE_VERSION: v26.15.0
@@ -182,3 +184,75 @@ jobs:
           path: /home/ghrunner/brave-android/src/out/android_Release_arm64/apks/BraveMonoarm64.apk
           retention-days: 7
           if-no-files-found: error
+
+      # Releases persist beyond the 7-day artifact retention. Tag per run
+      # number; re-runs replace the release for the same tag. Uses curl +
+      # python3 (both guaranteed on the build host); jq is not.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: apk-${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/${{ github.repository }}"
+          AUTH=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+          APK="$BRAVE_ROOT/src/out/android_Release_arm64/apks/BraveMonoarm64.apk"
+          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$APK")
+          RID=$(curl -sf "${AUTH[@]}" "$API/releases/tags/$TAG" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null || true)
+          if [ -n "$RID" ]; then
+            curl -sf -X DELETE "${AUTH[@]}" "$API/releases/$RID" > /dev/null
+            curl -sf -X DELETE "${AUTH[@]}" "$API/git/refs/tags/$TAG" > /dev/null || true
+          fi
+          JSON=$(python3 - "$TAG" "$COMMIT_SHA" "$SHA256" "$SIZE" <<'PY'
+          import json, sys
+          tag, sha, sha256, size = sys.argv[1:5]
+          body = (
+              f"Brave Origin APK (arm64), built from `{sha}`.\n\n"
+              f"SHA-256: `{sha256}`\n"
+              f"Size: {int(size):,} bytes\n\n"
+              "Install with `adb install -r BraveMonoarm64.apk`."
+          )
+          print(json.dumps({
+              "tag_name": tag,
+              "name": f"Brave APK {tag} ({sha[:7]})",
+              "body": body,
+              "target_commitish": sha,
+          }))
+          PY
+          )
+          RESP=$(curl -sf -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
+            -d "$JSON" "$API/releases")
+          RID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$RESP")
+          # Upload via the release's upload_url host; the api.github.com
+          # /assets route 404s for this repo.
+          UPLOAD_URL=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"])' <<< "$RESP")
+          curl -sf -X POST "${UPLOAD_URL%\{*}?name=BraveMonoarm64.apk&label=BraveMonoarm64.apk" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @"$APK" \
+            > /dev/null
+          echo "Created release $TAG with BraveMonoarm64.apk"
+
+      - name: Prune old releases (keep 5)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/${{ github.repository }}"
+          AUTH=(-H "Authorization: Bearer $GH_TOKEN")
+          # Releases list is newest-first; drop everything past the 5 newest
+          # apk- tags, along with their git tags.
+          curl -sf "${AUTH[@]}" "$API/releases?per_page=100" | python3 -c '
+          import json, sys
+          olds = [r for r in json.load(sys.stdin)
+                  if r["tag_name"].startswith("apk-")][5:]
+          for r in olds:
+              print(r["id"], r["tag_name"])
+          ' | while read -r RID TAG; do
+            curl -sf -X DELETE "${AUTH[@]}" "$API/releases/$RID" > /dev/null
+            curl -sf -X DELETE "${AUTH[@]}" "$API/git/refs/tags/$TAG" > /dev/null || true
+            echo "Deleted release $TAG"
+          done
