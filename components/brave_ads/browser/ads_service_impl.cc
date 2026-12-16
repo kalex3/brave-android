@@ -1369,6 +1369,21 @@ void AdsServiceImpl::TriggerSearchResultAdEvent(
                                                   /*success=*/false));
 }
 
+void AdsServiceImpl::MaybeGetOrderPatterns(
+    int32_t tab_id,
+    const GURL& url,
+    std::optional<std::string> detected_language,
+    MaybeGetOrderPatternsCallback callback) {
+  if (!bat_ads_associated_remote_.is_bound()) {
+    return std::move(callback).Run(/*mojom_order_patterns=*/{});
+  }
+
+  bat_ads_associated_remote_->MaybeGetOrderPatterns(
+      tab_id, url, std::move(detected_language),
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback),
+                                                  nullptr));
+}
+
 void AdsServiceImpl::PurgeOrphanedAdEventsForType(mojom::AdType mojom_ad_type,
                                                   ResultCallback callback) {
   CHECK(mojom::IsKnownEnumValue(mojom_ad_type));
@@ -1516,6 +1531,31 @@ void AdsServiceImpl::NotifyTabDidFailToLoad(int32_t tab_id) {
 void AdsServiceImpl::NotifyDidCloseTab(int32_t tab_id) {
   if (bat_ads_client_notifier_remote_.is_bound()) {
     bat_ads_client_notifier_remote_->NotifyDidCloseTab(tab_id);
+  }
+}
+
+void AdsServiceImpl::NotifyOrderExtractionHasResolved(
+    int32_t tab_id,
+    const GURL& extracted_for_url,
+    std::vector<std::string> id_extraction_campaign_ids,
+    std::vector<std::string> value_extraction_campaign_ids,
+    bool id_requested,
+    std::optional<std::string> id,
+    bool value_requested,
+    std::optional<std::string> value,
+    std::optional<std::string> currency) {
+  if (bat_ads_client_notifier_remote_.is_bound()) {
+    bat_ads_client_notifier_remote_->NotifyOrderExtractionHasResolved(
+        tab_id, extracted_for_url, id_extraction_campaign_ids,
+        value_extraction_campaign_ids, id_requested, id, value_requested, value,
+        currency);
+  }
+}
+
+void AdsServiceImpl::NotifyOrderExtractionWillNotResolve(int32_t tab_id) {
+  if (bat_ads_client_notifier_remote_.is_bound()) {
+    bat_ads_client_notifier_remote_->NotifyOrderExtractionWillNotResolve(
+        tab_id);
   }
 }
 

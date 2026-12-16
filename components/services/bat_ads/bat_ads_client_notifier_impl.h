@@ -68,6 +68,17 @@ class BatAdsClientNotifierImpl final
   void NotifyTabDidLoad(int32_t tab_id, int http_status_code) override;
   void NotifyTabDidFailToLoad(int32_t tab_id) override;
   void NotifyDidCloseTab(int32_t tab_id) override;
+  void NotifyOrderExtractionHasResolved(
+      int32_t tab_id,
+      const GURL& extracted_for_url,
+      const std::vector<std::string>& id_extraction_campaign_ids,
+      const std::vector<std::string>& value_extraction_campaign_ids,
+      bool id_requested,
+      const std::optional<std::string>& id,
+      bool value_requested,
+      const std::optional<std::string>& value,
+      const std::optional<std::string>& currency) override;
+  void NotifyOrderExtractionWillNotResolve(int32_t tab_id) override;
   void NotifyUserGestureEventTriggered(int32_t page_transition) override;
   void NotifyUserDidBecomeIdle() override;
   void NotifyUserDidBecomeActive(base::TimeDelta idle_time,

@@ -304,6 +304,11 @@ class AdsServiceImpl
       mojom::SearchResultAdEventType mojom_ad_event_type,
       ResultCallback callback) override;
 
+  void MaybeGetOrderPatterns(int32_t tab_id,
+                             const GURL& url,
+                             std::optional<std::string> detected_language,
+                             MaybeGetOrderPatternsCallback callback) override;
+
   void PurgeOrphanedAdEventsForType(mojom::AdType mojom_ad_type,
                                     ResultCallback callback) override;
 
@@ -337,6 +342,17 @@ class AdsServiceImpl
   void NotifyTabDidLoad(int32_t tab_id, int http_status_code) override;
   void NotifyTabDidFailToLoad(int32_t tab_id) override;
   void NotifyDidCloseTab(int32_t tab_id) override;
+  void NotifyOrderExtractionHasResolved(
+      int32_t tab_id,
+      const GURL& extracted_for_url,
+      std::vector<std::string> id_extraction_campaign_ids,
+      std::vector<std::string> value_extraction_campaign_ids,
+      bool id_requested,
+      std::optional<std::string> id,
+      bool value_requested,
+      std::optional<std::string> value,
+      std::optional<std::string> currency) override;
+  void NotifyOrderExtractionWillNotResolve(int32_t tab_id) override;
 
   void NotifyUserGestureEventTriggered(int32_t page_transition) override;
 
