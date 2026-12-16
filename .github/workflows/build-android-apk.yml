@@ -35,7 +35,10 @@ jobs:
       - name: Install system packages
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl unzip openjdk-17-jdk-headless
+          # build-essential provides the host `cc` linker that cargo build
+          # scripts need (e.g. //brave/tools/crates wasm_crates); zip/wget are
+          # used by various build steps.
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl unzip wget zip build-essential openjdk-17-jdk-headless
 
       - name: Install Node.js and pnpm
         run: |
