@@ -107,7 +107,18 @@ jobs:
           export DEPOT_TOOLS_UPDATE=0
           export TMPDIR="$TMP_DIR"
           mkdir -p "$TMPDIR"
+          # depot_tools scripts (ensure_bootstrap, etc.) honor DEPOT_TOOLS_DIR
+          # to pick which checkout to bootstrap, but the build uses the vendored
+          # copy at src/brave/vendor/depot_tools (config.depotToolsDir). Keep
+          # the env var from leaking into them.
+          unset DEPOT_TOOLS_DIR
           cd "$BRAVE_ROOT/src/brave"
+          # Repair a vendored depot_tools that a previous run cloned but never
+          # bootstrapped: without python3_bin_reldir.txt the python-bin/python3
+          # wrapper fails and version.py (applyPatches) exits 1. Idempotent.
+          if [ -d vendor/depot_tools/.git ] && [ ! -f vendor/depot_tools/python3_bin_reldir.txt ]; then
+            vendor/depot_tools/ensure_bootstrap
+          fi
           pnpm install --frozen-lockfile --yes
           if [ ! -f "$BRAVE_ROOT/.gclient" ]; then
             node ./build/commands/scripts/sync.ts --init --target_os android --target_arch arm64
@@ -121,6 +132,9 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$DEPOT_TOOLS_DIR:$PATH"
+          # See sync step: keep DEPOT_TOOLS_DIR from leaking into depot_tools
+          # scripts; the build uses the vendored src/brave/vendor/depot_tools.
+          unset DEPOT_TOOLS_DIR
           export ANDROID_HOME="$ANDROID_SDK_DIR"
           export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
           export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
