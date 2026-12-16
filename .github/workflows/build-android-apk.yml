@@ -198,31 +198,14 @@ jobs:
           API="https://api.github.com/repos/${{ github.repository }}"
           AUTH=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
           APK="$BRAVE_ROOT/src/out/android_Release_arm64/apks/BraveMonoarm64.apk"
-          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
-          SIZE=$(stat -c%s "$APK")
           RID=$(curl -sf "${AUTH[@]}" "$API/releases/tags/$TAG" \
             | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null || true)
           if [ -n "$RID" ]; then
             curl -sf -X DELETE "${AUTH[@]}" "$API/releases/$RID" > /dev/null
             curl -sf -X DELETE "${AUTH[@]}" "$API/git/refs/tags/$TAG" > /dev/null || true
           fi
-          JSON=$(python3 - "$TAG" "$COMMIT_SHA" "$SHA256" "$SIZE" <<'PY'
-          import json, sys
-          tag, sha, sha256, size = sys.argv[1:5]
-          body = (
-              f"Brave Origin APK (arm64), built from `{sha}`.\n\n"
-              f"SHA-256: `{sha256}`\n"
-              f"Size: {int(size):,} bytes\n\n"
-              "Install with `adb install -r BraveMonoarm64.apk`."
-          )
-          print(json.dumps({
-              "tag_name": tag,
-              "name": f"Brave APK {tag} ({sha[:7]})",
-              "body": body,
-              "target_commitish": sha,
-          }))
-          PY
-          )
+          JSON=$(printf '{"tag_name":"%s","name":"latest","body":"","target_commitish":"%s"}' \
+            "$TAG" "$COMMIT_SHA")
           RESP=$(curl -sf -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
             -d "$JSON" "$API/releases")
           RID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$RESP")
