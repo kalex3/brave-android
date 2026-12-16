@@ -11,7 +11,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [brave-origin-no-verify]
+    branches: [master]
 
 concurrency:
   group: build-android-${{ github.ref }}
@@ -185,13 +185,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Releases persist beyond the 7-day artifact retention. Tag per run
-      # number; re-runs replace the release for the same tag. Uses curl +
-      # python3 (both guaranteed on the build host); jq is not.
+      # Releases persist beyond the 7-day artifact retention. A single
+      # rolling release (tag + name "latest") is replaced on every run.
+      # Uses curl + python3 (both guaranteed on the build host); jq is not.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: apk-${{ github.run_number }}
+          TAG: latest
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -218,24 +218,3 @@ jobs:
             --data-binary @"$APK" \
             > /dev/null
           echo "Created release $TAG with BraveMonoarm64.apk"
-
-      - name: Prune old releases (keep 5)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          API="https://api.github.com/repos/${{ github.repository }}"
-          AUTH=(-H "Authorization: Bearer $GH_TOKEN")
-          # Releases list is newest-first; drop everything past the 5 newest
-          # apk- tags, along with their git tags.
-          curl -sf "${AUTH[@]}" "$API/releases?per_page=100" | python3 -c '
-          import json, sys
-          olds = [r for r in json.load(sys.stdin)
-                  if r["tag_name"].startswith("apk-")][5:]
-          for r in olds:
-              print(r["id"], r["tag_name"])
-          ' | while read -r RID TAG; do
-            curl -sf -X DELETE "${AUTH[@]}" "$API/releases/$RID" > /dev/null
-            curl -sf -X DELETE "${AUTH[@]}" "$API/git/refs/tags/$TAG" > /dev/null || true
-            echo "Deleted release $TAG"
-          done
