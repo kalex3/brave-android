@@ -10,6 +10,7 @@
 #include "base/path_service.h"
 #include "base/run_loop.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_util.h"
 #include "base/test/gtest_util.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
@@ -52,10 +53,8 @@
 
 namespace ai_chat {
 
-#if !BUILDFLAG(IS_ANDROID)
 constexpr char kExpectedTextContent[] =
     "Hello from a text file.\nThis is line two.";
-#endif
 
 #if BUILDFLAG(ENABLE_PDF)
 constexpr char kExpectedPdfText[] = "This is the way\nI have spoken";
@@ -281,7 +280,6 @@ IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest, ProcessPdfFile) {
 
 #endif  // BUILDFLAG(ENABLE_PDF)
 
-#if !BUILDFLAG(IS_ANDROID)
 IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest, ProcessTextFile) {
   auto* page_handler = GetPageHandler(web_contents());
   ASSERT_TRUE(page_handler);
@@ -341,6 +339,78 @@ IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest, ProcessHtmlFile) {
   EXPECT_TRUE(result->extracted_text->find("<script>") != std::string::npos);
 }
 
+// Text files whose extensions map to MIME types Chromium doesn't render (e.g.
+// text/csv, application/x-bat, application/x-powershell) should still be
+// accepted, since the content is text.
+IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest,
+                       ProcessTextFileWithNonRenderableExtension) {
+  auto* page_handler = GetPageHandler(web_contents());
+  ASSERT_TRUE(page_handler);
+
+  constexpr struct {
+    const char* filename;
+    const char* content;
+  } kCases[] = {
+      {"data.csv", "name,age\nalice,30\nbob,25"},
+      {"data.tsv", "name\tage\nalice\t30"},
+      {"script.bat", "@echo off\necho Hello"},
+      {"script.cmd", "@echo off\r\necho Hello"},
+      {"script.ps1", "Write-Host \"Hello\""},
+      {"event.ics", "BEGIN:VCALENDAR\nEND:VCALENDAR"},
+      {"no_extension", "plain text without an extension"},
+  };
+
+  for (const auto& test_case : kCases) {
+    SCOPED_TRACE(test_case.filename);
+    const std::string content = test_case.content;
+    base::test::TestFuture<ai_chat::mojom::UploadedFilePtr> future;
+    page_handler->ProcessTextFile(
+        std::vector<uint8_t>(content.begin(), content.end()),
+        test_case.filename, future.GetCallback());
+
+    auto result = future.Take();
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->filename, test_case.filename);
+    EXPECT_EQ(result->type, ai_chat::mojom::UploadedFileType::kText);
+    ASSERT_TRUE(result->extracted_text.has_value());
+    std::string expected = content;
+    // innerText normalizes CRLF line endings.
+    base::ReplaceSubstringsAfterOffset(&expected, 0, "\r\n", "\n");
+    EXPECT_EQ(*result->extracted_text, expected);
+  }
+}
+
+// Binary content should be rejected, whatever its extension.
+IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest,
+                       ProcessTextFileRejectsBinaryContent) {
+  auto* page_handler = GetPageHandler(web_contents());
+  ASSERT_TRUE(page_handler);
+
+  // Zip local file header magic followed by NUL bytes.
+  const std::vector<uint8_t> binary_bytes = {'P',  'K',  0x03, 0x04, 0x14,
+                                             0x00, 0x00, 0x00, 0x08, 0x00};
+  for (const char* filename : {"archive.zip", "fake.txt", "fake.csv"}) {
+    SCOPED_TRACE(filename);
+    base::test::TestFuture<ai_chat::mojom::UploadedFilePtr> future;
+    page_handler->ProcessTextFile(binary_bytes, filename, future.GetCallback());
+    EXPECT_FALSE(future.Take());
+  }
+}
+
+// Text files over the size limit should be rejected.
+IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest,
+                       ProcessTextFileRejectsOversizedFile) {
+  auto* page_handler = GetPageHandler(web_contents());
+  ASSERT_TRUE(page_handler);
+
+  const std::vector<uint8_t> text_bytes(
+      ai_chat::mojom::MAX_TEXT_FILE_SIZE_BYTES + 1, 'a');
+  base::test::TestFuture<ai_chat::mojom::UploadedFilePtr> future;
+  page_handler->ProcessTextFile(text_bytes, "big.txt", future.GetCallback());
+  EXPECT_FALSE(future.Take());
+}
+
+#if !BUILDFLAG(IS_ANDROID)
 IN_PROC_BROWSER_TEST_F(AIChatUIPageHandlerBrowserTest,
                        DoesNotShareProcessWithTopChromeWebUI) {
   const auto leo_process_id =
