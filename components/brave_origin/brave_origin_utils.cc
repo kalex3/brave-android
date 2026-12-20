@@ -17,11 +17,9 @@ bool IsBraveOriginFeatureEnabled() {
 }
 
 bool IsBraveOriginPurchased() {
-  if (!IsBraveOriginFeatureEnabled()) {
-    return false;
-  }
-  auto* manager = BraveOriginPolicyManager::GetInstance();
-  return manager->IsInitialized() && manager->IsPurchased();
+  // BRAVE-ORIGIN UNLOCK PATCH: treat Origin as purchased whenever the feature
+  // is enabled; no purchase/credential verification required.
+  return IsBraveOriginFeatureEnabled();
 }
 
 std::string GetBraveOriginPrefKey(std::string_view policy_key,

@@ -22,7 +22,6 @@ import androidx.preference.PreferenceGroupAdapter;
 import androidx.preference.PreferenceScreen;
 
 import org.chromium.base.BraveFeatureList;
-import org.chromium.base.Callback;
 import org.chromium.base.ContextUtils;
 import org.chromium.base.task.PostTask;
 import org.chromium.base.task.TaskTraits;
@@ -37,7 +36,6 @@ import org.chromium.chrome.browser.autofill.settings.options.BraveAutofillOption
 import org.chromium.chrome.browser.autofill.settings.options.BraveAutofillOptionsSearchIndex.SettingsRoutes;
 import org.chromium.chrome.browser.brave_leo.BraveLeoPrefUtils;
 import org.chromium.chrome.browser.brave_news.BraveNewsPolicy;
-import org.chromium.chrome.browser.brave_origin.BraveOriginPlansActivity;
 import org.chromium.chrome.browser.brave_origin.BraveOriginSubscriptionPrefs;
 import org.chromium.chrome.browser.crypto_wallet.BraveWalletPolicy;
 import org.chromium.chrome.browser.flags.ChromeFeatureList;
@@ -728,26 +726,12 @@ public abstract class BraveMainPreferencesBase extends BravePreferenceFragment
             return;
         }
 
-        // Always check SKUs SDK credential summary to handle both Play Store
-        // purchases and linked desktop purchases.
-        BraveOriginSubscriptionPrefs.requestCredentialSummary(
-                getProfile(),
-                new Callback<Boolean>() {
-                    @Override
-                    public void onResult(Boolean isActive) {
-                        if (getActivity() == null || getActivity().isFinishing()) {
-                            return;
-                        }
-                        if (isActive != null && isActive) {
-                            SettingsNavigationFactory.createSettingsNavigation()
-                                    .startSettings(getActivity(), BraveOriginPreferences.class);
-                        } else {
-                            Intent intent =
-                                    new Intent(getActivity(), BraveOriginPlansActivity.class);
-                            getActivity().startActivity(intent);
-                        }
-                    }
-                });
+        // BRAVE-ORIGIN UNLOCK PATCH: skip the SKUs credential-summary check and
+        // open the Origin settings screen directly instead of the purchase
+        // paywall (previously handled both Play Store and linked desktop
+        // purchases via requestCredentialSummary()).
+        SettingsNavigationFactory.createSettingsNavigation()
+                .startSettings(getActivity(), BraveOriginPreferences.class);
     }
 
     private void initRateBrave() {

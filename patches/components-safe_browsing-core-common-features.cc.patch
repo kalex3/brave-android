@@ -1,5 +1,5 @@
 diff --git a/components/safe_browsing/core/common/features.cc b/components/safe_browsing/core/common/features.cc
-index 5d39538256c00001ef1e815853d345188bd7a7c5..6f59ccadc0db7c1c1ebf5dbf19958a8d98f97914 100644
+index 5d39538256c00001ef1e815853d345188bd7a7c5..455b3d8a9486a95b7d93dd557fac612df40a5109 100644
 --- a/components/safe_browsing/core/common/features.cc
 +++ b/components/safe_browsing/core/common/features.cc
 @@ -42,7 +42,7 @@ BASE_FEATURE(kAdSamplerTriggerFeature,
@@ -25,6 +25,15 @@ index 5d39538256c00001ef1e815853d345188bd7a7c5..6f59ccadc0db7c1c1ebf5dbf19958a8d
  constexpr base::FeatureParam<double> kCsdClipboardCopyApiHCAcceptanceRate{
      &kClientSideDetectionClipboardCopyApi, "HCAcceptanceRate",
      /*default_value=*/1.0};
+@@ -354,7 +351,7 @@ BASE_FEATURE(kEnterpriseRealTimeUrlCheckNewUrl,
+ BASE_FEATURE(kEnterpriseRealTimeUrlCheckUrlSkiplist,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kEsbAsASyncedSetting, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_OVERRIDDEN_FEATURE(kEsbAsASyncedSetting, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kExtendedReportingRemovePrefDependency,
+              base::FEATURE_ENABLED_BY_DEFAULT);
 @@ -391,9 +388,9 @@ constexpr base::FeatureParam<double>
  BASE_FEATURE(kGlobalCacheListForGatingNotificationProtections,
               base::FEATURE_ENABLED_BY_DEFAULT);
