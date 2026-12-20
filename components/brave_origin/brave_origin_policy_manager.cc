@@ -193,15 +193,9 @@ void BraveOriginPolicyManager::SetPurchased(bool purchased) {
 }
 
 bool BraveOriginPolicyManager::IsPurchased() const {
-  if (is_purchased_) {
-    return true;
-  }
-  // Fall back to persisted pref so policies are applied immediately on startup,
-  // before the async purchase verification completes.
-  if (local_state_) {
-    return local_state_->GetBoolean(kOriginPurchaseValidated);
-  }
-  return false;
+  // BRAVE-ORIGIN UNLOCK PATCH: skip purchase/credential verification entirely
+  // and always report Brave Origin as purchased.
+  return true;
 }
 
 void BraveOriginPolicyManager::Shutdown() {

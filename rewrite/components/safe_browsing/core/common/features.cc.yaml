@@ -29,6 +29,16 @@ substitutions:
         BASE_FEATURE(kClientSideDetectionClipboardCopyApi,
                      base::FEATURE_DISABLED_BY_DEFAULT);
 
+  - description: |-
+      Ship kEsbAsASyncedSetting disabled.
+
+      Brave always reports enhanced protection off, so the synced-ESB
+      notification always shows its "off" variant and its "Turn on" button
+      can never silence it.
+    set_feature_flag_default_state:
+      feature_name: kEsbAsASyncedSetting
+      value: base::FEATURE_DISABLED_BY_DEFAULT
+
   - description: 'Ship kGooglePlayProtectInApkTelemetry disabled.'
     set_feature_flag_default_state:
       feature_name: kGooglePlayProtectInApkTelemetry
