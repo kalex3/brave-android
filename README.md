@@ -1,6 +1,18 @@
 ![Brave Browser](./docs/images/brave.svg)
 
-# Brave Core
+# Brave Origin for Android
+
+> **This is a fork of [brave/brave-core](https://github.com/brave/brave-core)
+> used to build Brave Origin for Android, with Origin patched in.**
+>
+> The `master` branch carries a small set of commits on top of upstream
+> `brave-core` that force the Brave Origin purchase state to "purchased" and
+> skip purchase verification, so the built app has Origin features enabled
+> without signing in or buying anything. A GitHub Actions workflow builds the
+> arm64 APK on every push and publishes it as the rolling
+> [`latest` release](https://github.com/kalex3/brave-android/releases/tag/latest).
+
+# Brave Core (upstream README)
 
 Brave Core is a set of changes, APIs, and scripts used for customizing Chromium
 to make the Brave browser. Please also check
