@@ -186,30 +186,50 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Releases persist beyond the 7-day artifact retention. A single
-      # rolling release (tag + name "latest") is replaced on every run.
+      # Releases persist beyond the 7-day artifact retention. One versioned
+      # release per build, tagged origin-v<version> (version from package.json,
+      # e.g. origin-v1.104.28). The origin- prefix avoids colliding with
+      # upstream brave-core's own v<version> tags. Repeat builds of the same
+      # version (fork commits changed without an upstream version bump) get a
+      # .N suffix; re-running the same commit replaces that release's APK.
       # Uses curl + python3 (both guaranteed on the build host); jq is not.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: latest
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/${{ github.repository }}"
           AUTH=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
           APK="$BRAVE_ROOT/src/out/android_Release_arm64/apks/BraveMonoarm64.apk"
+          VER=$(node -p "require('$BRAVE_ROOT/src/brave/package.json').version")
+          # Releases API tags are lightweight, so the ref sha is the commit sha.
+          tag_sha() {
+            curl -sf "${AUTH[@]}" "$API/git/ref/tags/$1" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])' 2>/dev/null || true
+          }
+          TAG="origin-v$VER"
+          TSHA=$(tag_sha "$TAG")
+          if [ -n "$TSHA" ] && [ "$TSHA" != "$COMMIT_SHA" ]; then
+            for i in $(seq 2 99); do
+              if [ -z "$(tag_sha "origin-v$VER.$i")" ]; then
+                TAG="origin-v$VER.$i"
+                break
+              fi
+              [ "$i" = 99 ] && { echo "ERROR: 98 origin-v$VER.* tags already exist"; exit 1; }
+            done
+          fi
+          # Replace any existing release for this tag (re-run of same commit).
           RID=$(curl -sf "${AUTH[@]}" "$API/releases/tags/$TAG" \
             | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null || true)
           if [ -n "$RID" ]; then
             curl -sf -X DELETE "${AUTH[@]}" "$API/releases/$RID" > /dev/null
             curl -sf -X DELETE "${AUTH[@]}" "$API/git/refs/tags/$TAG" > /dev/null || true
           fi
-          JSON=$(printf '{"tag_name":"%s","name":"latest","body":"","target_commitish":"%s"}' \
-            "$TAG" "$COMMIT_SHA")
+          JSON=$(printf '{"tag_name":"%s","name":"Brave Origin %s","body":"Built from [%s](https://github.com/%s/commit/%s)","target_commitish":"%s"}' \
+            "$TAG" "$VER" "${COMMIT_SHA:0:7}" "${{ github.repository }}" "$COMMIT_SHA" "$COMMIT_SHA")
           RESP=$(curl -sf -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
             -d "$JSON" "$API/releases")
-          RID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$RESP")
           # Upload via the release's upload_url host; the api.github.com
           # /assets route 404s for this repo.
           UPLOAD_URL=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"])' <<< "$RESP")
